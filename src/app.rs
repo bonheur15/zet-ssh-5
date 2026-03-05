@@ -179,7 +179,9 @@ impl ApplicationHandler for App {
         if self.drain_pty_output() {
             self.needs_redraw = true;
         }
-        if let Some(window) = &self.window && self.needs_redraw {
+        if let Some(window) = &self.window
+            && self.needs_redraw
+        {
             window.request_redraw();
         }
     }

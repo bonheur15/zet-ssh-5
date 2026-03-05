@@ -1,3 +1,4 @@
+pub mod cell_bg;
 pub mod glass;
 pub mod text;
 
@@ -13,6 +14,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     glass: glass::GlassPipeline,
+    cell_bg: cell_bg::CellBackgroundRenderer,
     text: TerminalTextRenderer,
 }
 
@@ -94,6 +96,7 @@ impl Renderer {
             config.height,
             &app_cfg.font,
         );
+        let cell_bg = cell_bg::CellBackgroundRenderer::new(&device, format);
 
         Ok(Self {
             surface,
@@ -101,6 +104,7 @@ impl Renderer {
             queue,
             config,
             glass,
+            cell_bg,
             text,
         })
     }
@@ -130,6 +134,18 @@ impl Renderer {
             Err(e) => return Err(anyhow::anyhow!("surface error: {e:?}")),
         };
 
+        let (x_offset, y_offset, cell_width, line_height) = self.text.layout_metrics();
+        self.cell_bg.prepare(
+            &self.device,
+            &self.queue,
+            self.config.width,
+            self.config.height,
+            x_offset,
+            y_offset,
+            cell_width,
+            line_height,
+            &snapshot.backgrounds,
+        );
         self.text.prepare(&self.device, &self.queue, snapshot)?;
 
         let view = frame
@@ -163,6 +179,7 @@ impl Renderer {
             });
 
             self.glass.draw(&mut pass);
+            self.cell_bg.draw(&mut pass);
             let _ = self.text.render(&mut pass);
         }
 

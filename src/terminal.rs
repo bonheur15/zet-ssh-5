@@ -15,13 +15,19 @@ pub struct StyledSpan {
     pub bold: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BackgroundRun {
+    pub row: u16,
+    pub col: u16,
+    pub len: u16,
+    pub color: [u8; 4],
+}
+
 #[derive(Clone)]
 pub struct RenderSnapshot {
-    pub lines: Vec<String>,
     pub spans: Vec<StyledSpan>,
+    pub backgrounds: Vec<BackgroundRun>,
     pub fingerprint: u64,
-    pub cursor_col: usize,
-    pub cursor_row: usize,
 }
 
 impl TerminalState {
@@ -53,72 +59,119 @@ impl TerminalState {
         let (cursor_row, cursor_col) = screen.cursor_position();
         let cursor_visible = !screen.hide_cursor();
 
-        let mut lines = Vec::with_capacity(rows as usize);
         let mut spans = Vec::new();
+        let mut backgrounds = Vec::new();
 
         for row in 0..rows {
-            let mut current_text = String::new();
-            let mut current_fg = [224, 228, 238];
-            let mut current_bold = false;
-            let mut line = String::new();
+            let mut text_run = String::new();
+            let mut text_fg = DEFAULT_FG;
+            let mut text_bold = false;
+
+            let mut bg_color = [0, 0, 0, 0];
+            let mut bg_start = 0_u16;
+            let mut bg_open = false;
 
             for col in 0..cols {
-                let mut ch = " ".to_string();
-                let mut fg = [224, 228, 238];
-                let mut bold = false;
+                let (mut ch, mut fg, mut bg, mut bold, inverse) =
+                    if let Some(cell) = screen.cell(row, col) {
+                        let mut ch = cell.contents().to_string();
+                        if ch.is_empty() {
+                            ch = " ".to_string();
+                        }
+                        (
+                            ch,
+                            color_to_fg(cell.fgcolor(), cell.bold()),
+                            color_to_bg(cell.bgcolor()),
+                            cell.bold(),
+                            cell.inverse(),
+                        )
+                    } else {
+                        (" ".to_string(), DEFAULT_FG, [0, 0, 0, 0], false, false)
+                    };
 
-                if let Some(cell) = screen.cell(row, col) {
-                    let contents = cell.contents();
-                    if !contents.is_empty() {
-                        ch = contents.to_string();
-                    }
-                    fg = color_to_rgb(cell.fgcolor(), cell.bold());
-                    bold = cell.bold();
+                if inverse {
+                    let old_fg = fg;
+                    fg = if bg[3] == 0 {
+                        DEFAULT_BG
+                    } else {
+                        [bg[0], bg[1], bg[2]]
+                    };
+                    bg = [old_fg[0], old_fg[1], old_fg[2], 255];
                 }
 
                 if cursor_visible && row == cursor_row && col == cursor_col {
-                    ch = "█".to_string();
-                    fg = [120, 220, 255];
+                    bg = [125, 224, 255, 255];
+                    fg = [6, 22, 30];
                     bold = true;
+                    if ch == " " {
+                        ch = "▏".to_string();
+                    }
                 }
 
-                line.push_str(&ch);
-
-                if current_text.is_empty() {
-                    current_text.push_str(&ch);
-                    current_fg = fg;
-                    current_bold = bold;
-                } else if current_fg == fg && current_bold == bold {
-                    current_text.push_str(&ch);
+                if text_run.is_empty() {
+                    text_run.push_str(&ch);
+                    text_fg = fg;
+                    text_bold = bold;
+                } else if text_fg == fg && text_bold == bold {
+                    text_run.push_str(&ch);
                 } else {
                     spans.push(StyledSpan {
-                        text: current_text,
-                        fg: current_fg,
-                        bold: current_bold,
+                        text: text_run,
+                        fg: text_fg,
+                        bold: text_bold,
                     });
-                    current_text = ch;
-                    current_fg = fg;
-                    current_bold = bold;
+                    text_run = ch;
+                    text_fg = fg;
+                    text_bold = bold;
+                }
+
+                let has_bg = bg[3] > 0;
+                if has_bg {
+                    if !bg_open {
+                        bg_open = true;
+                        bg_start = col;
+                        bg_color = bg;
+                    } else if bg_color != bg {
+                        backgrounds.push(BackgroundRun {
+                            row,
+                            col: bg_start,
+                            len: col.saturating_sub(bg_start),
+                            color: bg_color,
+                        });
+                        bg_start = col;
+                        bg_color = bg;
+                    }
+                } else if bg_open {
+                    backgrounds.push(BackgroundRun {
+                        row,
+                        col: bg_start,
+                        len: col.saturating_sub(bg_start),
+                        color: bg_color,
+                    });
+                    bg_open = false;
                 }
             }
 
-            while line.ends_with(' ') {
-                line.pop();
-            }
-            lines.push(line);
-
-            if !current_text.is_empty() {
+            if !text_run.is_empty() {
                 spans.push(StyledSpan {
-                    text: current_text,
-                    fg: current_fg,
-                    bold: current_bold,
+                    text: text_run,
+                    fg: text_fg,
+                    bold: text_bold,
+                });
+            }
+            if bg_open {
+                backgrounds.push(BackgroundRun {
+                    row,
+                    col: bg_start,
+                    len: cols.saturating_sub(bg_start),
+                    color: bg_color,
                 });
             }
 
             if row + 1 < rows {
                 spans.push(StyledSpan {
                     text: "\n".to_string(),
-                    fg: [224, 228, 238],
+                    fg: DEFAULT_FG,
                     bold: false,
                 });
             }
@@ -126,29 +179,41 @@ impl TerminalState {
 
         let mut hasher = DefaultHasher::new();
         spans.hash(&mut hasher);
-        let fingerprint = hasher.finish();
+        backgrounds.hash(&mut hasher);
 
         RenderSnapshot {
-            lines,
             spans,
-            fingerprint,
-            cursor_col: cursor_col as usize,
-            cursor_row: cursor_row as usize,
+            backgrounds,
+            fingerprint: hasher.finish(),
         }
     }
 }
 
-fn color_to_rgb(color: vt100::Color, bold: bool) -> [u8; 3] {
+const DEFAULT_FG: [u8; 3] = [224, 228, 238];
+const DEFAULT_BG: [u8; 3] = [9, 14, 20];
+
+fn color_to_fg(color: vt100::Color, bold: bool) -> [u8; 3] {
     match color {
         vt100::Color::Default => {
             if bold {
                 [240, 244, 252]
             } else {
-                [224, 228, 238]
+                DEFAULT_FG
             }
         }
         vt100::Color::Rgb(r, g, b) => [r, g, b],
         vt100::Color::Idx(idx) => indexed_color(idx, bold),
+    }
+}
+
+fn color_to_bg(color: vt100::Color) -> [u8; 4] {
+    match color {
+        vt100::Color::Default => [0, 0, 0, 0],
+        vt100::Color::Rgb(r, g, b) => [r, g, b, 255],
+        vt100::Color::Idx(idx) => {
+            let [r, g, b] = indexed_color(idx, false);
+            [r, g, b, 255]
+        }
     }
 }
 
@@ -198,9 +263,5 @@ fn indexed_color(idx: u8, bold: bool) -> [u8; 3] {
 }
 
 fn scale_6cube(v: u8) -> u8 {
-    if v == 0 {
-        0
-    } else {
-        55 + (v * 40)
-    }
+    if v == 0 { 0 } else { 55 + (v * 40) }
 }

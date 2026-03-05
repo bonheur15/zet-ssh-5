@@ -14,8 +14,11 @@ pub struct TerminalTextRenderer {
     buffer: glyphon::Buffer,
     font_size: f32,
     line_height: f32,
+    cell_width: f32,
     width: u32,
     height: u32,
+    x_offset: f32,
+    y_offset: f32,
     last_fingerprint: u64,
     needs_prepare: bool,
 }
@@ -40,6 +43,7 @@ impl TerminalTextRenderer {
             &mut font_system,
             Metrics::new(font_cfg.size, font_cfg.line_height),
         );
+        buffer.set_wrap(&mut font_system, glyphon::Wrap::None);
         buffer.set_size(&mut font_system, Some(width as f32), Some(height as f32));
 
         Self {
@@ -51,8 +55,11 @@ impl TerminalTextRenderer {
             buffer,
             font_size: font_cfg.size,
             line_height: font_cfg.line_height,
+            cell_width: font_cfg.size * 0.60,
             width,
             height,
+            x_offset: 18.0,
+            y_offset: 18.0,
             last_fingerprint: 0,
             needs_prepare: true,
         }
@@ -67,6 +74,15 @@ impl TerminalTextRenderer {
             Some(height as f32),
         );
         self.needs_prepare = true;
+    }
+
+    pub fn layout_metrics(&self) -> (f32, f32, f32, f32) {
+        (
+            self.x_offset,
+            self.y_offset,
+            self.cell_width,
+            self.line_height,
+        )
     }
 
     pub fn grid_size(&self) -> (u16, u16) {
@@ -110,7 +126,7 @@ impl TerminalTextRenderer {
                 &mut self.font_system,
                 spans,
                 &default_attrs,
-                Shaping::Advanced,
+                Shaping::Basic,
                 None,
             );
             self.buffer.shape_until_scroll(&mut self.font_system, false);
@@ -123,8 +139,8 @@ impl TerminalTextRenderer {
                 &self.viewport,
                 [TextArea {
                     buffer: &self.buffer,
-                    left: 18.0,
-                    top: 18.0,
+                    left: self.x_offset,
+                    top: self.y_offset,
                     scale: 1.0,
                     bounds: TextBounds {
                         left: 0,
