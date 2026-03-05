@@ -16,6 +16,8 @@ pub struct TerminalTextRenderer {
     line_height: f32,
     width: u32,
     height: u32,
+    cached_text: String,
+    needs_prepare: bool,
 }
 
 impl TerminalTextRenderer {
@@ -51,6 +53,8 @@ impl TerminalTextRenderer {
             line_height: font_cfg.line_height,
             width,
             height,
+            cached_text: String::new(),
+            needs_prepare: true,
         }
     }
 
@@ -62,6 +66,7 @@ impl TerminalTextRenderer {
             Some(width as f32),
             Some(height as f32),
         );
+        self.needs_prepare = true;
     }
 
     pub fn grid_size(&self) -> (u16, u16) {
@@ -95,33 +100,38 @@ impl TerminalTextRenderer {
         cursor_line.push('█');
         joined.push_str(&cursor_line);
 
-        let attrs = Attrs::new().family(Family::Monospace);
-        self.buffer
-            .set_text(&mut self.font_system, &joined, &attrs, Shaping::Advanced);
-        self.buffer.shape_until_scroll(&mut self.font_system, false);
+        if self.needs_prepare || joined != self.cached_text {
+            let attrs = Attrs::new().family(Family::Monospace);
+            self.buffer
+                .set_text(&mut self.font_system, &joined, &attrs, Shaping::Advanced);
+            self.buffer.shape_until_scroll(&mut self.font_system, false);
 
-        self.renderer.prepare(
-            device,
-            queue,
-            &mut self.font_system,
-            &mut self.atlas,
-            &self.viewport,
-            [TextArea {
-                buffer: &self.buffer,
-                left: 18.0,
-                top: 18.0,
-                scale: 1.0,
-                bounds: TextBounds {
-                    left: 0,
-                    top: 0,
-                    right: self.width as i32,
-                    bottom: self.height as i32,
-                },
-                default_color: glyphon::Color::rgb(224, 228, 238),
-                custom_glyphs: &[],
-            }],
-            &mut self.swash_cache,
-        )?;
+            self.renderer.prepare(
+                device,
+                queue,
+                &mut self.font_system,
+                &mut self.atlas,
+                &self.viewport,
+                [TextArea {
+                    buffer: &self.buffer,
+                    left: 18.0,
+                    top: 18.0,
+                    scale: 1.0,
+                    bounds: TextBounds {
+                        left: 0,
+                        top: 0,
+                        right: self.width as i32,
+                        bottom: self.height as i32,
+                    },
+                    default_color: glyphon::Color::rgb(224, 228, 238),
+                    custom_glyphs: &[],
+                }],
+                &mut self.swash_cache,
+            )?;
+
+            self.cached_text = joined;
+            self.needs_prepare = false;
+        }
 
         Ok(())
     }
