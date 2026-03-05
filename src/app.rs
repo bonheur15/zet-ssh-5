@@ -3,7 +3,6 @@ use crate::pty::{PtyBridge, PtyDimensions};
 use crate::renderer::Renderer;
 use crate::terminal::TerminalState;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -18,14 +17,11 @@ pub struct App {
     terminal: Option<TerminalState>,
     pty: Option<PtyBridge>,
     modifiers: ModifiersState,
-    next_frame_at: Instant,
-    frame_interval: Duration,
     needs_redraw: bool,
 }
 
 impl App {
     pub fn new(cfg: AppConfig) -> Self {
-        let frame_interval = Duration::from_secs_f64(1.0 / cfg.render.fps.max(1) as f64);
         Self {
             cfg,
             window: None,
@@ -33,8 +29,6 @@ impl App {
             terminal: None,
             pty: None,
             modifiers: ModifiersState::empty(),
-            next_frame_at: Instant::now(),
-            frame_interval,
             needs_redraw: true,
         }
     }
@@ -80,11 +74,22 @@ impl App {
             let _ = pty.input_tx.send(b"\x1b[201~".to_vec());
         }
     }
+
+    fn drain_pty_output(&mut self) -> bool {
+        let mut received_output = false;
+        if let (Some(pty), Some(term)) = (&self.pty, &self.terminal) {
+            while let Ok(bytes) = pty.output_rx.try_recv() {
+                received_output = true;
+                term.process_bytes(&bytes);
+            }
+        }
+        received_output
+    }
 }
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::Poll);
+        event_loop.set_control_flow(ControlFlow::Wait);
 
         let attrs = Window::default_attributes()
             .with_title(self.cfg.window.title.clone())
@@ -119,7 +124,6 @@ impl ApplicationHandler for App {
         self.renderer = Some(renderer);
         self.terminal = Some(terminal);
         self.pty = Some(pty);
-        self.next_frame_at = Instant::now();
         self.needs_redraw = true;
 
         if let Some(w) = &self.window {
@@ -136,15 +140,8 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
-                if let (Some(pty), Some(term)) = (&self.pty, &self.terminal) {
-                    let mut received_output = false;
-                    while let Ok(bytes) = pty.output_rx.try_recv() {
-                        received_output = true;
-                        term.process_bytes(&bytes);
-                    }
-                    if received_output {
-                        self.needs_redraw = true;
-                    }
+                if self.drain_pty_output() {
+                    self.needs_redraw = true;
                 }
 
                 if let (Some(renderer), Some(term)) = (&mut self.renderer, &self.terminal) {
@@ -154,7 +151,6 @@ impl ApplicationHandler for App {
                     }
                 }
                 self.needs_redraw = false;
-                self.next_frame_at = Instant::now() + self.frame_interval;
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.handle_keyboard(event);
@@ -180,9 +176,10 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(window) = &self.window
-            && (self.needs_redraw || Instant::now() >= self.next_frame_at)
-        {
+        if self.drain_pty_output() {
+            self.needs_redraw = true;
+        }
+        if let Some(window) = &self.window && self.needs_redraw {
             window.request_redraw();
         }
     }
