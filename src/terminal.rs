@@ -71,7 +71,19 @@ impl TerminalState {
             let mut bg_start = 0_u16;
             let mut bg_open = false;
 
+            let mut row_end = 0_u16;
             for col in 0..cols {
+                if let Some(cell) = screen.cell(row, col)
+                    && (cell.contents() != " " || !matches!(cell.bgcolor(), vt100::Color::Default))
+                {
+                    row_end = col + 1;
+                }
+            }
+            if cursor_visible && row == cursor_row {
+                row_end = row_end.max(cursor_col + 1);
+            }
+
+            for col in 0..row_end {
                 let (mut ch, mut fg, mut bg, mut bold, inverse) =
                     if let Some(cell) = screen.cell(row, col) {
                         let mut ch = cell.contents().to_string();

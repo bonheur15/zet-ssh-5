@@ -44,6 +44,8 @@ impl TerminalTextRenderer {
             Metrics::new(font_cfg.size, font_cfg.line_height),
         );
         buffer.set_wrap(&mut font_system, glyphon::Wrap::None);
+        buffer.set_monospace_width(&mut font_system, Some(font_cfg.size * 0.60));
+        buffer.set_tab_width(&mut font_system, 4);
         buffer.set_size(&mut font_system, Some(width as f32), Some(height as f32));
 
         Self {
