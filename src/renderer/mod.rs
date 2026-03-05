@@ -4,7 +4,6 @@ pub mod text;
 use crate::config::AppConfig;
 use crate::terminal::RenderSnapshot;
 use std::sync::Arc;
-use std::time::Instant;
 use text::TerminalTextRenderer;
 use winit::window::Window;
 
@@ -15,7 +14,6 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     glass: glass::GlassPipeline,
     text: TerminalTextRenderer,
-    start: Instant,
 }
 
 impl Renderer {
@@ -104,7 +102,6 @@ impl Renderer {
             config,
             glass,
             text,
-            start: Instant::now(),
         })
     }
 
@@ -133,8 +130,6 @@ impl Renderer {
             Err(e) => return Err(anyhow::anyhow!("surface error: {e:?}")),
         };
 
-        self.glass
-            .update(&self.queue, self.start.elapsed().as_secs_f32());
         self.text.prepare(&self.device, &self.queue, snapshot)?;
 
         let view = frame

@@ -4,17 +4,15 @@ use wgpu::util::DeviceExt;
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GlassUniform {
-    time: f32,
     opacity: f32,
     noise_strength: f32,
-    _padding: f32,
+    _padding_0: f32,
+    _padding_1: f32,
 }
 
 pub struct GlassPipeline {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
-    uniform_buffer: wgpu::Buffer,
-    uniform: GlassUniform,
 }
 
 impl GlassPipeline {
@@ -27,10 +25,10 @@ impl GlassPipeline {
         let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/background.wgsl"));
 
         let uniform = GlassUniform {
-            time: 0.0,
             opacity,
             noise_strength: noise,
-            _padding: 0.0,
+            _padding_0: 0.0,
+            _padding_1: 0.0,
         };
 
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -100,14 +98,7 @@ impl GlassPipeline {
         Self {
             pipeline,
             bind_group,
-            uniform_buffer,
-            uniform,
         }
-    }
-
-    pub fn update(&mut self, queue: &wgpu::Queue, time: f32) {
-        self.uniform.time = time;
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&self.uniform));
     }
 
     pub fn draw<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
