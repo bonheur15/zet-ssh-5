@@ -398,9 +398,5 @@ fn indexed_color(idx: u8) -> [u8; 3] {
 }
 
 fn scale_6cube(v: u8) -> u8 {
-    if v == 0 {
-        0
-    } else {
-        55 + (v * 40)
-    }
+    if v == 0 { 0 } else { 55 + (v * 40) }
 }

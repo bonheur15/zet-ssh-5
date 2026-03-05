@@ -12,6 +12,7 @@ pub struct TerminalTextRenderer {
     viewport: Viewport,
     renderer: TextRenderer,
     buffer: glyphon::Buffer,
+    font_family: String,
     line_height: f32,
     cell_width: f32,
     width: u32,
@@ -23,15 +24,20 @@ pub struct TerminalTextRenderer {
 }
 
 impl TerminalTextRenderer {
-    fn estimate_cell_width(font_system: &mut FontSystem, font_size: f32, line_height: f32) -> f32 {
+    fn estimate_cell_width(
+        font_system: &mut FontSystem,
+        font_family: &str,
+        font_size: f32,
+        line_height: f32,
+    ) -> f32 {
         let mut probe = glyphon::Buffer::new(font_system, Metrics::new(font_size, line_height));
         probe.set_wrap(font_system, glyphon::Wrap::None);
         probe.set_monospace_width(font_system, Some(font_size * 0.60));
         probe.set_text(
             font_system,
             "MMMMMMMMMM",
-            &Attrs::new().family(Family::Monospace),
-            Shaping::Basic,
+            &Attrs::new().family(Family::Name(font_family)),
+            Shaping::Advanced,
         );
         probe.shape_until_scroll(font_system, false);
         if let Some(run) = probe.layout_runs().next() {
@@ -50,14 +56,20 @@ impl TerminalTextRenderer {
         font_cfg: &FontConfig,
     ) -> Self {
         let mut font_system = FontSystem::new();
+        font_system.db_mut().set_monospace_family(&font_cfg.family);
+
         let cache = glyphon::Cache::new(device);
         let mut atlas = TextAtlas::new(device, queue, &cache, format);
         let viewport = Viewport::new(device, &cache);
         let renderer =
             TextRenderer::new(&mut atlas, device, wgpu::MultisampleState::default(), None);
 
-        let cell_width =
-            Self::estimate_cell_width(&mut font_system, font_cfg.size, font_cfg.line_height);
+        let cell_width = Self::estimate_cell_width(
+            &mut font_system,
+            &font_cfg.family,
+            font_cfg.size,
+            font_cfg.line_height,
+        );
 
         let mut buffer = glyphon::Buffer::new(
             &mut font_system,
@@ -75,6 +87,7 @@ impl TerminalTextRenderer {
             viewport,
             renderer,
             buffer,
+            font_family: font_cfg.family.clone(),
             line_height: font_cfg.line_height,
             cell_width,
             width,
@@ -130,12 +143,12 @@ impl TerminalTextRenderer {
 
         if self.needs_prepare || snapshot.fingerprint != self.last_fingerprint {
             let default_attrs = Attrs::new()
-                .family(Family::Monospace)
+                .family(Family::Name(&self.font_family))
                 .color(Color::rgb(224, 228, 238));
 
             let spans = snapshot.spans.iter().map(|span| {
                 let mut attrs = Attrs::new()
-                    .family(Family::Monospace)
+                    .family(Family::Name(&self.font_family))
                     .color(Color::rgb(span.fg[0], span.fg[1], span.fg[2]));
                 if span.bold {
                     attrs = attrs.weight(glyphon::Weight::BOLD);
@@ -147,7 +160,7 @@ impl TerminalTextRenderer {
                 &mut self.font_system,
                 spans,
                 &default_attrs,
-                Shaping::Basic,
+                Shaping::Advanced,
                 None,
             );
             self.buffer.shape_until_scroll(&mut self.font_system, false);
