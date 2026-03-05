@@ -1,8 +1,8 @@
 use crate::config::FontConfig;
 use crate::terminal::RenderSnapshot;
 use glyphon::{
-    Attrs, Family, FontSystem, Metrics, Resolution, Shaping, SwashCache, TextArea, TextAtlas,
-    TextBounds, TextRenderer, Viewport,
+    Attrs, Color, Family, FontSystem, Metrics, Resolution, Shaping, SwashCache, TextArea,
+    TextAtlas, TextBounds, TextRenderer, Viewport,
 };
 
 pub struct TerminalTextRenderer {
@@ -16,7 +16,7 @@ pub struct TerminalTextRenderer {
     line_height: f32,
     width: u32,
     height: u32,
-    cached_text: String,
+    last_fingerprint: u64,
     needs_prepare: bool,
 }
 
@@ -53,7 +53,7 @@ impl TerminalTextRenderer {
             line_height: font_cfg.line_height,
             width,
             height,
-            cached_text: String::new(),
+            last_fingerprint: 0,
             needs_prepare: true,
         }
     }
@@ -91,19 +91,28 @@ impl TerminalTextRenderer {
             },
         );
 
-        let mut joined = snapshot.lines.join("\n");
-        if !joined.is_empty() {
-            joined.push('\n');
-        }
+        if self.needs_prepare || snapshot.fingerprint != self.last_fingerprint {
+            let default_attrs = Attrs::new()
+                .family(Family::Monospace)
+                .color(Color::rgb(224, 228, 238));
 
-        let mut cursor_line = " ".repeat(snapshot.cursor_col);
-        cursor_line.push('█');
-        joined.push_str(&cursor_line);
+            let spans = snapshot.spans.iter().map(|span| {
+                let mut attrs = Attrs::new()
+                    .family(Family::Monospace)
+                    .color(Color::rgb(span.fg[0], span.fg[1], span.fg[2]));
+                if span.bold {
+                    attrs = attrs.weight(glyphon::Weight::BOLD);
+                }
+                (span.text.as_str(), attrs)
+            });
 
-        if self.needs_prepare || joined != self.cached_text {
-            let attrs = Attrs::new().family(Family::Monospace);
-            self.buffer
-                .set_text(&mut self.font_system, &joined, &attrs, Shaping::Advanced);
+            self.buffer.set_rich_text(
+                &mut self.font_system,
+                spans,
+                &default_attrs,
+                Shaping::Advanced,
+                None,
+            );
             self.buffer.shape_until_scroll(&mut self.font_system, false);
 
             self.renderer.prepare(
@@ -129,7 +138,7 @@ impl TerminalTextRenderer {
                 &mut self.swash_cache,
             )?;
 
-            self.cached_text = joined;
+            self.last_fingerprint = snapshot.fingerprint;
             self.needs_prepare = false;
         }
 
