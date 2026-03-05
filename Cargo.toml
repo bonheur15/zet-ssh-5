@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 
 [dependencies]
+alacritty_terminal = "0.25.1"
 anyhow = "1"
 arboard = "3"
 bytemuck = { version = "1", features = ["derive"] }
@@ -18,7 +19,6 @@ pollster = "0.4"
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
-vt100 = "0.16"
 wgpu = "25"
 winit = "0.30"
 
