@@ -63,6 +63,13 @@ impl TerminalState {
         let mut backgrounds = Vec::new();
 
         for row in 0..rows {
+            backgrounds.push(BackgroundRun {
+                row,
+                col: 0,
+                len: cols,
+                color: [DEFAULT_BG[0], DEFAULT_BG[1], DEFAULT_BG[2], 255],
+            });
+
             let mut text_run = String::new();
             let mut text_fg = DEFAULT_FG;
             let mut text_bold = false;

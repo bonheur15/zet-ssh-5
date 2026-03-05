@@ -12,7 +12,6 @@ pub struct TerminalTextRenderer {
     viewport: Viewport,
     renderer: TextRenderer,
     buffer: glyphon::Buffer,
-    font_size: f32,
     line_height: f32,
     cell_width: f32,
     width: u32,
@@ -24,6 +23,24 @@ pub struct TerminalTextRenderer {
 }
 
 impl TerminalTextRenderer {
+    fn estimate_cell_width(font_system: &mut FontSystem, font_size: f32, line_height: f32) -> f32 {
+        let mut probe = glyphon::Buffer::new(font_system, Metrics::new(font_size, line_height));
+        probe.set_wrap(font_system, glyphon::Wrap::None);
+        probe.set_monospace_width(font_system, Some(font_size * 0.60));
+        probe.set_text(
+            font_system,
+            "MMMMMMMMMM",
+            &Attrs::new().family(Family::Monospace),
+            Shaping::Basic,
+        );
+        probe.shape_until_scroll(font_system, false);
+        if let Some(run) = probe.layout_runs().next() {
+            (run.line_w / 10.0).max(4.0)
+        } else {
+            (font_size * 0.60).max(4.0)
+        }
+    }
+
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -39,12 +56,15 @@ impl TerminalTextRenderer {
         let renderer =
             TextRenderer::new(&mut atlas, device, wgpu::MultisampleState::default(), None);
 
+        let cell_width =
+            Self::estimate_cell_width(&mut font_system, font_cfg.size, font_cfg.line_height);
+
         let mut buffer = glyphon::Buffer::new(
             &mut font_system,
             Metrics::new(font_cfg.size, font_cfg.line_height),
         );
         buffer.set_wrap(&mut font_system, glyphon::Wrap::None);
-        buffer.set_monospace_width(&mut font_system, Some(font_cfg.size * 0.60));
+        buffer.set_monospace_width(&mut font_system, Some(cell_width));
         buffer.set_tab_width(&mut font_system, 4);
         buffer.set_size(&mut font_system, Some(width as f32), Some(height as f32));
 
@@ -55,9 +75,8 @@ impl TerminalTextRenderer {
             viewport,
             renderer,
             buffer,
-            font_size: font_cfg.size,
             line_height: font_cfg.line_height,
-            cell_width: font_cfg.size * 0.60,
+            cell_width,
             width,
             height,
             x_offset: 18.0,
@@ -88,10 +107,10 @@ impl TerminalTextRenderer {
     }
 
     pub fn grid_size(&self) -> (u16, u16) {
-        let cols = (self.width as f32 / (self.font_size * 0.60))
-            .floor()
-            .max(20.0) as u16;
-        let rows = (self.height as f32 / self.line_height).floor().max(5.0) as u16;
+        let content_w = (self.width as f32 - self.x_offset * 2.0).max(self.cell_width);
+        let content_h = (self.height as f32 - self.y_offset * 2.0).max(self.line_height);
+        let cols = (content_w / self.cell_width).floor().max(20.0) as u16;
+        let rows = (content_h / self.line_height).floor().max(5.0) as u16;
         (cols, rows)
     }
 
